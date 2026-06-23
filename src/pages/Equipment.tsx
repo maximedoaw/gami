@@ -5,6 +5,7 @@ import type { Equipment, EquipmentStatus } from '../types';
 import Badge from '../components/UI/Badge';
 import Modal from '../components/UI/Modal';
 import EquipmentForm from '../components/Equipment/EquipmentForm';
+import { useAuthContext } from '../context/AuthContext';
 import { Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -18,6 +19,7 @@ const STATUS_TRANSITIONS: Partial<Record<EquipmentStatus, EquipmentStatus[]>> = 
 };
 
 const EquipmentPage: React.FC = () => {
+  const { userProfile } = useAuthContext();
   const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -42,13 +44,16 @@ const EquipmentPage: React.FC = () => {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold text-slate-800">Gestion des matériels</h2>
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-        >
-          <Plus size={16} />
-          Ajouter un matériel
-        </button>
+        {/* Seul le magasinier peut ajouter du matériel */}
+        {userProfile?.role === 'storekeeper' && (
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <Plus size={16} />
+            Ajouter un matériel
+          </button>
+        )}
       </div>
 
       {loading ? (
