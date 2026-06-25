@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuthContext } from '../context/AuthContext';
 import Badge from '../components/UI/Badge';
 import Modal from '../components/UI/Modal';
 import RequestForm from '../components/Requests/RequestForm';
+import Pagination from '../components/UI/Pagination';
 import { approveRequest, rejectRequest, deliverEquipment, getAvailableEquipment } from '../lib/firestore';
+import { useUrlPagination } from '../hooks/useUrlPagination';
 import toast from 'react-hot-toast';
-import { Plus } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import type { Request } from '../types';
 
 const Requests: React.FC = () => {
@@ -15,27 +17,32 @@ const Requests: React.FC = () => {
   const [requests, setRequests] = useState<Request[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  // Charge les demandes selon le rôle de l'utilisateur connecté
-  const fetchRequests = async () => {
+  // Charge les demandes en temps réel selon le rôle de l'utilisateur connecté
+  useEffect(() => {
+    if (!userProfile) return;
     setLoading(true);
     let q;
-    if (userProfile?.role === 'user') {
-      // L'utilisateur ne voit que ses propres demandes
+    if (userProfile.role === 'user') {
       q = query(collection(db, 'requests'), where('userId', '==', userProfile.uid));
-    } else if (userProfile?.role === 'service_manager') {
-      // Le chef de service voit les demandes de son département
+    } else if (userProfile.role === 'service_manager') {
       q = query(collection(db, 'requests'), where('departmentId', '==', userProfile.department));
     } else {
-      // Le magasinier voit toutes les demandes
       q = query(collection(db, 'requests'));
     }
-    const snap = await getDocs(q);
-    setRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() as any } as Request)));
-    setLoading(false);
-  };
 
-  useEffect(() => { fetchRequests(); }, [userProfile]);
+    const unsubscribe = onSnapshot(q, (snap) => {
+      setRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() as any } as Request)));
+      setLoading(false);
+    }, (error) => {
+      console.error("Error fetching requests:", error);
+      toast.error("Erreur de synchronisation en temps réel");
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [userProfile]);
 
   // Validation d'une demande par le chef de service
   const handleApprove = async (request: Request) => {
@@ -47,7 +54,6 @@ const Requests: React.FC = () => {
     } else {
       toast('Demande validée — stock insuffisant, commande nécessaire', { icon: '⚠️' });
     }
-    fetchRequests();
   };
 
   // Livraison du matériel par le magasinier
@@ -61,8 +67,22 @@ const Requests: React.FC = () => {
     // Affecte le premier équipement disponible de la catégorie correspondante
     await deliverEquipment(request, available[0], userProfile.staffId);
     toast.success('Matériel livré et affecté avec succès');
-    fetchRequests();
   };
+
+  // Filtrage et tri
+  const filteredAndSortedRequests = requests
+    .filter((r) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        r.userName?.toLowerCase().includes(q) ||
+        r.requestedDesignation?.toLowerCase().includes(q) ||
+        r.departmentName?.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const pagination = useUrlPagination(filteredAndSortedRequests.length);
+  const paginatedRequests = filteredAndSortedRequests.slice(pagination.startIndex, pagination.endIndex);
 
   return (
     <div>
@@ -76,6 +96,26 @@ const Requests: React.FC = () => {
           >
             <Plus size={16} />
             Nouvelle demande
+          </button>
+        )}
+      </div>
+
+      {/* Barre de recherche */}
+      <div className="mb-4 relative">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Rechercher par demandeur, matériel, service..."
+          className="w-full pl-9 pr-4 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+        />
+        {searchQuery && (
+          <button
+            onClick={() => setSearchQuery('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+          >
+            <X size={14} />
           </button>
         )}
       </div>
@@ -96,7 +136,7 @@ const Requests: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {requests.map((r) => (
+              {paginatedRequests.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-4 py-3 text-slate-800">{r.userName}</td>
                   <td className="px-4 py-3 text-slate-600">{r.requestedDesignation}</td>
@@ -112,7 +152,7 @@ const Requests: React.FC = () => {
                           className="px-3 py-1 bg-green-100 text-green-700 rounded-md text-xs hover:bg-green-200"
                         >Valider</button>
                         <button
-                          onClick={() => rejectRequest(r.id, 'Rejeté').then(fetchRequests)}
+                          onClick={() => rejectRequest(r.id, 'Rejeté')}
                           className="px-3 py-1 bg-red-100 text-red-700 rounded-md text-xs hover:bg-red-200"
                         >Rejeter</button>
                       </div>
@@ -129,14 +169,24 @@ const Requests: React.FC = () => {
               ))}
             </tbody>
           </table>
-          {requests.length === 0 && (
-            <p className="text-center py-10 text-slate-400">Aucune demande pour le moment</p>
+          <Pagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={filteredAndSortedRequests.length}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
+          {filteredAndSortedRequests.length === 0 && (
+            <div className="text-center py-10 text-slate-400">
+              {searchQuery ? `Aucune demande correspondant à "${searchQuery}"` : "Aucune demande pour le moment"}
+            </div>
           )}
         </div>
       )}
 
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Nouvelle demande">
-        <RequestForm onSuccess={() => { setIsModalOpen(false); fetchRequests(); }} />
+        <RequestForm onSuccess={() => setIsModalOpen(false)} />
       </Modal>
     </div>
   );

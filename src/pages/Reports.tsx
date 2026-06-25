@@ -292,7 +292,7 @@ const Reports: React.FC = () => {
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortField, setSortField] = useState<string>('');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
 
   const fetchAll = async () => {
@@ -324,7 +324,7 @@ const Reports: React.FC = () => {
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDragEnd = (e: React.DragEvent) => {
+  const handleDragEnd = () => {
     setDraggedOrderId(null);
   };
 
@@ -368,7 +368,7 @@ const Reports: React.FC = () => {
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     } else {
       setSortField(field);
-      setSortDirection('asc');
+      setSortDirection(field.toLowerCase().includes('date') || field.endsWith('At') ? 'desc' : 'asc');
     }
   };
 
@@ -379,31 +379,80 @@ const Reports: React.FC = () => {
       <ChevronDown className="w-3 h-3" />;
   };
 
+  const normalize = (value?: string | number | null) => String(value ?? '').toLowerCase();
+  const parseDate = (value?: string | null) => {
+    if (!value) return 0;
+    const time = new Date(value).getTime();
+    return Number.isNaN(time) ? 0 : time;
+  };
+  const sortByDateDesc = <T,>(data: T[], getDate: (item: T) => string | undefined) =>
+    [...data].sort((a, b) => parseDate(getDate(b)) - parseDate(getDate(a)));
+
   // Filtrage
+  const filterEquipment = (equipment: Equipment[]) => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return equipment;
+    return equipment.filter((e) =>
+      normalize(e.serialNumber).includes(q) ||
+      normalize(e.designation).includes(q) ||
+      normalize(e.category).includes(q) ||
+      normalize(e.brand).includes(q) ||
+      normalize(e.model).includes(q) ||
+      normalize(e.status).includes(q)
+    );
+  };
+
+  const filterAssignments = (assignmentList: Assignment[]) => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return assignmentList;
+    return assignmentList.filter((a) =>
+      normalize(a.designation).includes(q) ||
+      normalize(a.serialNumber).includes(q) ||
+      normalize(a.userName).includes(q) ||
+      normalize(a.departmentId).includes(q) ||
+      normalize(a.date).includes(q) ||
+      normalize(a.time).includes(q)
+    );
+  };
+
   const filterOrders = (orders: Order[]) => {
-    if (!searchTerm) return orders;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return orders;
     return orders.filter(o => 
-      o.supplierName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      o.orderedItems.some(item => item.designation.toLowerCase().includes(searchTerm.toLowerCase()))
+      normalize(o.supplierName).includes(q) ||
+      normalize(o.status).includes(q) ||
+      normalize(o.managerId).includes(q) ||
+      o.orderedItems.some(item =>
+        normalize(item.designation).includes(q) ||
+        normalize(item.category).includes(q) ||
+        normalize(item.quantity).includes(q)
+      )
     );
   };
 
   const filterUsers = (users: AppUser[]) => {
-    if (!searchTerm) return users;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return users;
     return users.filter(u =>
-      u.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.staffId.toLowerCase().includes(searchTerm.toLowerCase())
+      normalize(u.firstName).includes(q) ||
+      normalize(u.lastName).includes(q) ||
+      normalize(u.email).includes(q) ||
+      normalize(u.staffId).includes(q) ||
+      normalize(u.department).includes(q) ||
+      normalize(u.role).includes(q)
     );
   };
 
   // Tri des données
   const sortData = (data: any[], field: string) => {
-    if (!field) return data;
+    if (!field) return sortByDateDesc(data, (item) => item.createdAt ?? item.entryDate ?? item.date);
     return [...data].sort((a, b) => {
       let aVal = a[field];
       let bVal = b[field];
+      if (field.toLowerCase().includes('date') || field.endsWith('At')) {
+        aVal = parseDate(aVal);
+        bVal = parseDate(bVal);
+      }
       if (typeof aVal === 'string') aVal = aVal.toLowerCase();
       if (typeof bVal === 'string') bVal = bVal.toLowerCase();
       if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1;
@@ -418,6 +467,15 @@ const Reports: React.FC = () => {
     { key: 'users', label: `Utilisateurs (${users.length})`, icon: User },
     { key: 'orders', label: `Commandes (${orders.length})`, icon: ShoppingCart },
   ] as const;
+
+  const filteredStock = sortByDateDesc(filterEquipment(equipmentList), (eq) => eq.entryDate);
+  const filteredAssignments = sortByDateDesc(
+    filterAssignments(assignments),
+    (assignment) => `${assignment.date}T${assignment.time || '00:00:00'}`
+  );
+  const filteredUsers = [...filterUsers(users)].sort((a, b) =>
+    `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr')
+  );
 
   // Rendu du contenu des commandes
   const renderOrdersContent = () => {
@@ -610,7 +668,7 @@ const Reports: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {equipmentList.map((eq) => (
+                  {filteredStock.map((eq) => (
                     <tr key={eq.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-mono text-slate-700">{eq.serialNumber}</td>
                       <td className="px-4 py-3 text-slate-800">{eq.designation}</td>
@@ -624,6 +682,11 @@ const Reports: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              {filteredStock.length === 0 && (
+                <p className="text-center py-10 text-slate-400">
+                  {searchTerm ? `Aucun matériel correspondant à "${searchTerm}"` : 'Aucun matériel enregistré'}
+                </p>
+              )}
             </div>
           )}
 
@@ -642,7 +705,7 @@ const Reports: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {assignments.map((a) => (
+                  {filteredAssignments.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 text-slate-800">{a.designation}</td>
                       <td className="px-4 py-3 font-mono text-slate-700">{a.serialNumber}</td>
@@ -654,6 +717,11 @@ const Reports: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              {filteredAssignments.length === 0 && (
+                <p className="text-center py-10 text-slate-400">
+                  {searchTerm ? `Aucune affectation correspondant à "${searchTerm}"` : 'Aucune affectation enregistrée'}
+                </p>
+              )}
             </div>
           )}
 
@@ -672,7 +740,7 @@ const Reports: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filterUsers(users).map((u) => (
+                  {filteredUsers.map((u) => (
                     <tr key={u.uid} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-mono text-slate-700">{u.staffId}</td>
                       <td className="px-4 py-3 text-slate-800">{u.firstName} {u.lastName}</td>
@@ -701,6 +769,11 @@ const Reports: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              {filteredUsers.length === 0 && (
+                <p className="text-center py-10 text-slate-400">
+                  {searchTerm ? `Aucun utilisateur correspondant à "${searchTerm}"` : 'Aucun utilisateur enregistré'}
+                </p>
+              )}
             </div>
           )}
 

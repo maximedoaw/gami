@@ -6,7 +6,7 @@ import { Layers } from 'lucide-react';
 
 const CATEGORIES = [
   'PC Bureau', 'PC Portable', 'Imprimante Laser',
-  "Imprimante Jet d'encre", 'Scanner', 'Onduleur', 'Téléphone', 'Autre'
+  "Imprimante Jet d'encre", 'Scanner', 'Onduleur', 'Téléphone', 'Autre',
 ];
 
 interface EquipmentFormProps {
@@ -27,47 +27,32 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
     if (!userProfile) return;
     setLoading(true);
     try {
-      const qty = Math.max(1, form.quantity);
+      const year = new Date().getFullYear();
+      const randomStr = () => Math.random().toString(36).substring(2, 6).toUpperCase();
+      const catPrefix = form.category ? form.category.substring(0, 3).toUpperCase() : 'GEN';
 
-      if (qty === 1) {
-        // Ajout simple — le numéro de série est utilisé tel quel
-        await addEquipment({
-          serialNumber: form.serialNumber,
-          designation: form.designation,
-          reference: form.reference,
-          category: form.category,
-          type: form.type,
-          brand: form.brand,
-          model: form.model,
-          warrantyEnd: form.warrantyEnd,
-          status: 'available',
-          entryDate: new Date().toISOString(),
-          storekeeperId: userProfile.staffId,
-        });
-      } else {
-        // Ajout en lot — le numéro de série est suffixé par -001, -002, …
-        const promises = Array.from({ length: qty }, (_, i) =>
-          addEquipment({
-            serialNumber: `${form.serialNumber}-${String(i + 1).padStart(3, '0')}`,
-            designation: form.designation,
-            reference: form.reference,
-            category: form.category,
-            type: form.type,
-            brand: form.brand,
-            model: form.model,
-            warrantyEnd: form.warrantyEnd,
-            status: 'available',
-            entryDate: new Date().toISOString(),
-            storekeeperId: userProfile.staffId,
-          })
-        );
-        await Promise.all(promises);
-      }
+      const generatedSN = `SN-${year}-${randomStr()}`;
+      const generatedRef = `REF-${catPrefix}-${randomStr()}`;
 
+      // Un seul document créé — la quantité est un champ numérique
+      await addEquipment({
+        serialNumber: generatedSN,
+        designation:  form.designation,
+        reference:    generatedRef,
+        category:     form.category,
+        type:         form.type,
+        brand:        form.brand,
+        model:        form.model,
+        warrantyEnd:  form.warrantyEnd,
+        quantity:     Math.max(1, form.quantity),
+        status:       'available',
+        entryDate:    new Date().toISOString(),
+        storekeeperId: userProfile.staffId,
+      });
       toast.success(
-        qty === 1
-          ? 'Matériel ajouté au stock'
-          : `${qty} matériels ajoutés au stock`
+        form.quantity > 1
+          ? `${form.quantity} unités ajoutées au stock (SN: ${generatedSN})`
+          : `Matériel ajouté au stock (SN: ${generatedSN})`
       );
       onSuccess();
     } catch {
@@ -77,17 +62,14 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
     }
   };
 
-  // Helper pour mettre à jour un champ texte/select
   const set = (field: string) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
-  const isMultiple = form.quantity > 1;
-
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4">
 
-      {/* ── Désignation ─────────────────────────────────────────────────── */}
+      {/* Désignation */}
       <div className="col-span-2">
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Désignation <span className="text-red-500">*</span>
@@ -101,40 +83,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         />
       </div>
 
-      {/* ── N° de série ─────────────────────────────────────────────────── */}
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          N° de série <span className="text-red-500">*</span>
-        </label>
-        <input
-          required
-          value={form.serialNumber}
-          onChange={set('serialNumber')}
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          placeholder={isMultiple ? 'ex: SN-2024 → SN-2024-001…' : 'ex: SN-2024-001'}
-        />
-        {isMultiple && (
-          <p className="mt-1 text-xs text-blue-500 flex items-center gap-1">
-            <Layers size={12} />
-            Les N° de série seront suffixés : …-001, …-002, etc.
-          </p>
-        )}
-      </div>
-
-      {/* ── Référence ───────────────────────────────────────────────────── */}
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          Référence
-        </label>
-        <input
-          value={form.reference}
-          onChange={set('reference')}
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          placeholder="ex: REF-HP-001"
-        />
-      </div>
-
-      {/* ── Catégorie ───────────────────────────────────────────────────── */}
+      {/* Catégorie */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Catégorie <span className="text-red-500">*</span>
@@ -150,7 +99,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         </select>
       </div>
 
-      {/* ── Type ────────────────────────────────────────────────────────── */}
+      {/* Type */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">
           Type <span className="text-red-500">*</span>
@@ -164,7 +113,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         />
       </div>
 
-      {/* ── Marque ──────────────────────────────────────────────────────── */}
+      {/* Marque */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">Marque</label>
         <input
@@ -175,7 +124,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         />
       </div>
 
-      {/* ── Modèle ──────────────────────────────────────────────────────── */}
+      {/* Modèle */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">Modèle</label>
         <input
@@ -186,11 +135,9 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         />
       </div>
 
-      {/* ── Fin de garantie ─────────────────────────────────────────────── */}
+      {/* Fin de garantie */}
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          Fin de garantie
-        </label>
+        <label className="block text-sm font-medium text-slate-700 mb-1">Fin de garantie</label>
         <input
           type="date"
           value={form.warrantyEnd}
@@ -199,16 +146,16 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
         />
       </div>
 
-      {/* ── Quantité ────────────────────────────────────────────────────── */}
+      {/* Quantité */}
       <div className="col-span-2">
         <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1.5">
           <Layers size={14} className="text-blue-500" />
-          Quantité à ajouter au stock <span className="text-red-500">*</span>
+          Quantité en stock <span className="text-red-500">*</span>
         </label>
         <input
           type="number"
           min={1}
-          max={500}
+          max={9999}
           required
           value={form.quantity}
           onChange={(e) =>
@@ -216,17 +163,15 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
           }
           className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
-        {isMultiple && (
-          <div className="mt-2 flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-700">
-            <Layers size={14} className="shrink-0" />
-            <span>
-              <strong>{form.quantity} unités</strong> identiques seront créées dans le stock avec des numéros de série distincts.
-            </span>
-          </div>
+        {form.quantity > 1 && (
+          <p className="mt-1.5 text-xs text-blue-600 flex items-center gap-1">
+            <Layers size={11} />
+            <strong>{form.quantity} unités</strong> seront enregistrées sous cette même entrée.
+          </p>
         )}
       </div>
 
-      {/* ── Bouton ──────────────────────────────────────────────────────── */}
+      {/* Bouton */}
       <div className="col-span-2">
         <button
           type="submit"
@@ -236,7 +181,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({ onSuccess }) => {
           {loading
             ? 'Enregistrement…'
             : form.quantity > 1
-              ? `Ajouter ${form.quantity} matériels au stock`
+              ? `Ajouter (${form.quantity} unités)`
               : 'Ajouter au stock'
           }
         </button>

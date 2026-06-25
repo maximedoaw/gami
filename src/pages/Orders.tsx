@@ -1,6 +1,6 @@
 // Orders.tsx
 import React, { useEffect, useState } from 'react';
-import { collection, getDocs, doc, updateDoc, addDoc } from 'firebase/firestore';
+import { collection, doc, updateDoc, addDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuthContext } from '../context/AuthContext';
 import type { Order, Supplier } from '../types';
@@ -20,7 +20,7 @@ import {
   MoreVertical,
   GripVertical,
   AlertCircle,
-  RefreshCw
+  Search
 } from 'lucide-react';
 
 // Composant pour les colonnes type Trello avec Drop Zone
@@ -343,29 +343,37 @@ const Orders: React.FC = () => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [loadingSuppliers, setLoadingSuppliers] = useState(true);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
   const [draggingOverStatus, setDraggingOverStatus] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [ordersSnap, suppliersSnap] = await Promise.all([
-        getDocs(collection(db, 'orders')),
-        getDocs(collection(db, 'suppliers'))
-      ]);
-      setOrders(ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Order)));
-      setSuppliers(suppliersSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Supplier)));
-    } catch (error) {
-      console.error('Error fetching data:', error);
-      toast.error('Erreur lors du chargement des données');
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    const unsubOrders = onSnapshot(collection(db, 'orders'), (snap) => {
+      setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Order)));
+      setLoadingOrders(false);
+    }, (error) => {
+      console.error('Error fetching orders:', error);
+      toast.error('Erreur de synchronisation des commandes');
+      setLoadingOrders(false);
+    });
 
-  useEffect(() => { fetchData(); }, []);
+    const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snap) => {
+      setSuppliers(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Supplier)));
+      setLoadingSuppliers(false);
+    }, (error) => {
+      console.error('Error fetching suppliers:', error);
+      toast.error('Erreur de synchronisation des fournisseurs');
+      setLoadingSuppliers(false);
+    });
+
+    return () => {
+      unsubOrders();
+      unsubSuppliers();
+    };
+  }, []);
 
   // Drag & Drop handlers
   const handleDragStart = (e: React.DragEvent, id: string) => {
@@ -373,7 +381,7 @@ const Orders: React.FC = () => {
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDragEnd = (e: React.DragEvent) => {
+  const handleDragEnd = () => {
     setDraggedOrderId(null);
     setDraggingOverStatus(null);
   };
@@ -381,14 +389,6 @@ const Orders: React.FC = () => {
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-  };
-
-  const handleDragEnter = (status: string) => {
-    setDraggingOverStatus(status);
-  };
-
-  const handleDragLeave = () => {
-    setDraggingOverStatus(null);
   };
 
   const handleDrop = async (e: React.DragEvent, newStatus: string) => {
@@ -418,7 +418,6 @@ const Orders: React.FC = () => {
       };
       
       toast.success(`Commande ${statusLabels[newStatus] || newStatus}`);
-      fetchData();
     } catch (error) {
       console.error('Error updating order:', error);
       toast.error('Erreur lors de la mise à jour du statut');
@@ -440,7 +439,6 @@ const Orders: React.FC = () => {
         cancelled: 'annulée'
       };
       toast.success(`Commande ${statusLabels[newStatus] || newStatus}`);
-      fetchData();
     } catch (error) {
       console.error('Error updating order status:', error);
       toast.error('Erreur lors de la mise à jour');
@@ -454,7 +452,6 @@ const Orders: React.FC = () => {
         receivedAt: new Date().toISOString()
       });
       toast.success('Commande réceptionnée');
-      fetchData();
     } catch {
       toast.error('Erreur lors de la réception');
     }
@@ -465,7 +462,6 @@ const Orders: React.FC = () => {
     try {
       await updateDoc(doc(db, 'orders', id), { status: 'cancelled' });
       toast.success('Commande annulée');
-      fetchData();
     } catch {
       toast.error('Erreur lors de l\'annulation');
     }
@@ -474,14 +470,26 @@ const Orders: React.FC = () => {
   const isManager = userProfile?.role === 'service_manager';
   const isStorekeeper = userProfile?.role === 'storekeeper';
 
-  // Filtrer les commandes par statut
-  const pendingOrders = orders.filter(o => o.status === 'pending');
-  const sentOrders = orders.filter(o => o.status === 'sent');
-  const receivedOrders = orders.filter(o => o.status === 'received');
-  const partiallyReceivedOrders = orders.filter(o => o.status === 'partially_received');
-  const cancelledOrders = orders.filter(o => o.status === 'cancelled');
+  // Filtrer les commandes par recherche et trier de la plus récente à la plus ancienne
+  const filteredAndSortedOrders = orders
+    .filter((o) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        o.supplierName?.toLowerCase().includes(q) ||
+        o.orderedItems.some(item => item.designation.toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  if (loading) {
+  // Filtrer les commandes par statut
+  const pendingOrders = filteredAndSortedOrders.filter(o => o.status === 'pending');
+  const sentOrders = filteredAndSortedOrders.filter(o => o.status === 'sent');
+  const receivedOrders = filteredAndSortedOrders.filter(o => o.status === 'received');
+  const partiallyReceivedOrders = filteredAndSortedOrders.filter(o => o.status === 'partially_received');
+  const cancelledOrders = filteredAndSortedOrders.filter(o => o.status === 'cancelled');
+
+  if (loadingOrders || loadingSuppliers) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="animate-pulse flex flex-col items-center">
@@ -532,14 +540,27 @@ const Orders: React.FC = () => {
               </button>
             </>
           )}
-          <button
-            onClick={fetchData}
-            className="flex items-center gap-2 border border-slate-200 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm transition-colors"
-            title="Rafraîchir"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
         </div>
+      </div>
+
+      {/* Barre de recherche */}
+      <div className="relative">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Rechercher par fournisseur, article..."
+          className="w-full pl-9 pr-4 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+        />
+        {searchQuery && (
+          <button
+            onClick={() => setSearchQuery('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+          >
+            <X size={14} />
+          </button>
+        )}
       </div>
 
       {/* Vue Trello - Colonnes avec Drag & Drop */}
@@ -697,7 +718,6 @@ const Orders: React.FC = () => {
           onSuccess={() => {
             setIsModalOpen(false);
             setEditingOrder(null);
-            fetchData();
           }}
         />
       </Modal>
@@ -712,7 +732,6 @@ const Orders: React.FC = () => {
         <SupplierForm
           onSuccess={() => {
             setIsSupplierModalOpen(false);
-            fetchData();
           }}
           onCancel={() => setIsSupplierModalOpen(false)}
         />

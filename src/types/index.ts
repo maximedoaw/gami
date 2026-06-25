@@ -44,10 +44,10 @@ export interface AppUser {
   phone?: string;
 }
 
-// Représente un équipement informatique physique dans le stock
+// Représente un type d'équipement dans le stock (une entrée = un modèle, avec quantité)
 export interface Equipment {
   id: string;
-  serialNumber: string;
+  serialNumber: string;   // numéro de série de référence / préfixe du lot
   designation: string;
   reference?: string;
   status: EquipmentStatus;
@@ -55,6 +55,7 @@ export interface Equipment {
   type: string;           // ex: "Laser", "Inkjet"
   brand?: string;
   model?: string;
+  quantity: number;       // nombre d'unités disponibles pour ce modèle
   entryDate: string;      // ISO string — date d'entrée en stock
   warrantyEnd?: string;   // ISO string — fin de garantie
   locationId?: string;

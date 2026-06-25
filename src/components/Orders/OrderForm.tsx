@@ -1,4 +1,4 @@
-// OrderForm.tsx
+﻿// OrderForm.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { doc, updateDoc, addDoc, collection } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -13,15 +13,15 @@ interface OrderItem {
   quantity: number;
 }
 
-const CATEGORIES = ['PC Bureau', 'PC Portable', 'Imprimante Laser', "Imprimante Jet d'encre", 'Scanner', 'Onduleur', 'Téléphone', 'Autre'];
+const CATEGORIES = ['PC Bureau', 'PC Portable', 'Imprimante Laser', "Imprimante Jet d'encre", 'Scanner', 'Onduleur', 'TÃ©lÃ©phone', 'Autre'];
 
 interface OrderFormProps {
   onSuccess: () => void;
   initialOrder?: Order;
   suppliers: Supplier[];
-}
+} 
 
-// Composant de sélection de fournisseur avec autocomplétion
+// Composant de sÃ©lection de fournisseur avec autocomplÃ©tion
 const SupplierInput: React.FC<{
   suppliers: Supplier[];
   value: string;
@@ -33,7 +33,7 @@ const SupplierInput: React.FC<{
   const [isNewSupplier, setIsNewSupplier] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
-  // Initialiser la valeur si un fournisseur est déjà sélectionné
+  // Initialiser la valeur si un fournisseur est dÃ©jÃ  sÃ©lectionnÃ©
   useEffect(() => {
     if (value) {
       const found = suppliers.find(s => s.id === value);
@@ -41,7 +41,7 @@ const SupplierInput: React.FC<{
         setInputValue(found.name);
         setIsNewSupplier(false);
       } else {
-        // Si l'ID ne correspond à aucun fournisseur, c'est un nouveau
+        // Si l'ID ne correspond Ã  aucun fournisseur, c'est un nouveau
         setInputValue(value);
         setIsNewSupplier(true);
       }
@@ -60,7 +60,7 @@ const SupplierInput: React.FC<{
     setFilteredSuppliers(filtered);
   }, [inputValue, suppliers]);
 
-  // Fermer la liste déroulante quand on clique en dehors
+  // Fermer la liste dÃ©roulante quand on clique en dehors
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
@@ -77,7 +77,7 @@ const SupplierInput: React.FC<{
     setIsOpen(true);
     setIsNewSupplier(true);
     
-    // Vérifier si la saisie correspond exactement à un fournisseur existant
+    // VÃ©rifier si la saisie correspond exactement Ã  un fournisseur existant
     const exactMatch = suppliers.find(s => s.name.toLowerCase() === val.toLowerCase());
     if (exactMatch) {
       onChange(exactMatch.id, exactMatch.name);
@@ -193,7 +193,7 @@ const SupplierInput: React.FC<{
             Nouveau fournisseur
           </span>
           <span className="text-xs text-slate-400">
-            Appuyez sur Entrée pour confirmer
+            Appuyez sur EntrÃ©e pour confirmer
           </span>
         </div>
       )}
@@ -209,45 +209,10 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
     initialOrder?.orderedItems || [{ designation: '', category: '', quantity: 1 }]
   );
   const [loading, setLoading] = useState(false);
-  const [isSavingSupplier, setIsSavingSupplier] = useState(false);
 
   const handleSupplierChange = (id: string, name: string) => {
     setSupplierId(id);
     setSupplierName(name);
-  };
-
-  // Sauvegarder automatiquement le nouveau fournisseur
-  const saveNewSupplier = async (name: string) => {
-    if (!name.trim() || isSavingSupplier) return;
-    
-    // Vérifier si le fournisseur existe déjà
-    const existing = suppliers.find(s => s.name.toLowerCase() === name.toLowerCase());
-    if (existing) {
-      setSupplierId(existing.id);
-      setSupplierName(existing.name);
-      return;
-    }
-
-    setIsSavingSupplier(true);
-    try {
-      const docRef = await addDoc(collection(db, 'suppliers'), {
-        name: name.trim(),
-        phone: '',
-        email: '',
-        address: ''
-      });
-      setSupplierId(docRef.id);
-      setSupplierName(name.trim());
-      toast.success(`Fournisseur "${name.trim()}" ajouté à la base`);
-      
-      // Notifier le parent pour rafraîchir la liste
-      onSuccess(); // Cela va rafraîchir les données via fetchData dans Orders
-    } catch (error) {
-      console.error('Error saving supplier:', error);
-      toast.error('Erreur lors de l\'enregistrement du fournisseur');
-    } finally {
-      setIsSavingSupplier(false);
-    }
   };
 
   const updateItem = (index: number, field: keyof OrderItem, value: string | number) => {
@@ -260,7 +225,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userProfile) {
-      toast.error('Utilisateur non connecté');
+      toast.error('Utilisateur non connectÃ©');
       return;
     }
 
@@ -268,7 +233,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
     let finalSupplierId = supplierId;
     let finalSupplierName = supplierName;
 
-    // Vérifier si le fournisseur est nouveau (l'ID ne correspond à aucun fournisseur existant)
+    // VÃ©rifier si le fournisseur est nouveau (l'ID ne correspond Ã  aucun fournisseur existant)
     const isNew = supplierId && !suppliers.some(s => s.id === supplierId);
     
     if (isNew && supplierName.trim()) {
@@ -286,7 +251,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
           });
           finalSupplierId = docRef.id;
           finalSupplierName = supplierName.trim();
-          toast.success(`Fournisseur "${finalSupplierName}" ajouté à la base`);
+          toast.success(`Fournisseur "${finalSupplierName}" ajoutÃ© Ã  la base`);
         }
       } catch (error) {
         toast.error('Erreur lors de l\'enregistrement du fournisseur');
@@ -300,7 +265,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
     }
 
     if (items.some(item => !item.designation || !item.category)) {
-      toast.error('Tous les articles doivent avoir une désignation et une catégorie');
+      toast.error('Tous les articles doivent avoir une dÃ©signation et une catÃ©gorie');
       return;
     }
     
@@ -318,18 +283,18 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
           ...orderData,
           status: 'pending'
         });
-        toast.success('Commande mise à jour');
+        toast.success('Commande mise Ã  jour');
       } else {
         await addDoc(collection(db, 'orders'), {
           ...orderData,
           status: 'pending',
           createdAt: new Date().toISOString()
         });
-        toast.success('Bon de commande créé');
+        toast.success('Bon de commande crÃ©Ã©');
       }
       onSuccess();
     } catch {
-      toast.error(initialOrder ? 'Erreur lors de la mise à jour' : 'Erreur lors de la création');
+      toast.error(initialOrder ? 'Erreur lors de la mise Ã  jour' : 'Erreur lors de la crÃ©ation');
     } finally {
       setLoading(false);
     }
@@ -337,7 +302,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Sélection du fournisseur avec autocomplétion */}
+      {/* SÃ©lection du fournisseur avec autocomplÃ©tion */}
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1.5">
           Fournisseur *
@@ -349,10 +314,10 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
         />
         <p className="text-xs text-slate-400 mt-1.5">
           {supplierId && suppliers.some(s => s.id === supplierId)
-            ? '✓ Fournisseur existant sélectionné'
+            ? 'âœ“ Fournisseur existant sÃ©lectionnÃ©'
             : supplierId
-            ? '✏️ Nouveau fournisseur - sera ajouté à la base'
-            : 'Saisissez un nom ou sélectionnez un fournisseur existant'}
+            ? 'âœï¸ Nouveau fournisseur - sera ajoutÃ© Ã  la base'
+            : 'Saisissez un nom ou sÃ©lectionnez un fournisseur existant'}
         </p>
       </div>
 
@@ -376,7 +341,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
                 <div className="col-span-5">
                   <input
                     required
-                    placeholder="Désignation"
+                    placeholder="DÃ©signation"
                     value={item.designation}
                     onChange={(e) => updateItem(i, 'designation', e.target.value)}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
@@ -389,7 +354,7 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
                     onChange={(e) => updateItem(i, 'category', e.target.value)}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                   >
-                    <option value="">Catégorie...</option>
+                    <option value="">CatÃ©gorie...</option>
                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
@@ -422,15 +387,14 @@ const OrderForm: React.FC<OrderFormProps> = ({ onSuccess, initialOrder, supplier
 
       <button
         type="submit"
-        disabled={loading || isSavingSupplier}
+        disabled={loading}
         className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg font-medium text-sm transition-colors disabled:opacity-50"
       >
-        {loading ? 'Enregistrement...' : 
-         isSavingSupplier ? 'Enregistrement du fournisseur...' :
-         initialOrder ? 'Mettre à jour' : 'Émettre le bon de commande'}
+        {loading ? 'Enregistrement...' : initialOrder ? 'Mettre à jour' : 'Émettre le bon de commande'}
       </button>
     </form>
   );
 };
 
 export default OrderForm;
+

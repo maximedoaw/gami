@@ -1,5 +1,5 @@
 import {
-  collection, addDoc, updateDoc, doc, getDocs,
+  collection, addDoc, updateDoc, deleteDoc, doc, getDocs,
   query, where
 } from 'firebase/firestore';
 import { db } from './firebase';
@@ -7,13 +7,24 @@ import type { Equipment, Request, Assignment, Order } from '../types';
 
 // ─── EQUIPMENT ────────────────────────────────────────────────────────────────
 
-// Ajoute un nouvel équipement au stock et enregistre la date d'entrée
+// Ajoute un nouvel équipement au stock (une seule entrée par modèle, avec quantité)
 export const addEquipment = async (data: Omit<Equipment, 'id'>) => {
   const ref = await addDoc(collection(db, 'equipment'), {
     ...data,
+    quantity: data.quantity ?? 1,
     entryDate: new Date().toISOString(),
   });
   return ref.id;
+};
+
+// Met à jour les champs d'un équipement
+export const updateEquipment = async (id: string, data: Partial<Omit<Equipment, 'id'>>) => {
+  await updateDoc(doc(db, 'equipment', id), data);
+};
+
+// Supprime un équipement du stock
+export const deleteEquipment = async (id: string) => {
+  await deleteDoc(doc(db, 'equipment', id));
 };
 
 // Met à jour le statut d'un équipement (ex: available → assigned)
@@ -21,7 +32,7 @@ export const updateEquipmentStatus = async (id: string, status: Equipment['statu
   await updateDoc(doc(db, 'equipment', id), { status });
 };
 
-// Retourne tous les équipements disponibles pour une catégorie donnée
+// Retourne tous les équipements disponibles pour une catégorie donnée (quantity > 0)
 export const getAvailableEquipment = async (category: string) => {
   const q = query(
     collection(db, 'equipment'),
@@ -29,7 +40,9 @@ export const getAvailableEquipment = async (category: string) => {
     where('status', '==', 'available')
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Equipment));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as Equipment))
+    .filter((eq) => (eq.quantity ?? 1) > 0);
 };
 
 // ─── REQUESTS ─────────────────────────────────────────────────────────────────
@@ -63,34 +76,40 @@ export const rejectRequest = async (id: string, comment: string) => {
 
 // ─── ASSIGNMENTS (Livraison) ──────────────────────────────────────────────────
 
-// Effectue la livraison : crée une fiche d'affectation, met à jour le matériel et la demande
+// Effectue la livraison : crée une fiche d'affectation, décrémente la quantité et clôt la demande
 export const deliverEquipment = async (
   request: Request,
   equipment: Equipment,
   storekeeperId: string
 ) => {
   const now = new Date();
+  const deliveredQty = request.quantity ?? 1;
+  const newQty = Math.max(0, (equipment.quantity ?? 1) - deliveredQty);
 
   // 1. Créer la fiche d'affectation
   await addDoc(collection(db, 'assignments'), {
-    equipmentId: equipment.id,
+    equipmentId:  equipment.id,
     serialNumber: equipment.serialNumber,
-    designation: equipment.designation,
-    userStaffId: request.userId,
-    userName: request.userName,
+    designation:  equipment.designation,
+    userStaffId:  request.userId,
+    userName:     request.userName,
     departmentId: request.departmentId,
-    date: now.toISOString().split('T')[0],
-    time: now.toTimeString().split(' ')[0],
-    requestId: request.id,
+    date:         now.toISOString().split('T')[0],
+    time:         now.toTimeString().split(' ')[0],
+    requestId:    request.id,
     storekeeperId,
+    quantity:     deliveredQty,
   } as Omit<Assignment, 'id'>);
 
-  // 2. Passer le statut de l'équipement à "assigned"
-  await updateEquipmentStatus(equipment.id, 'assigned');
+  // 2. Décrémentar la quantité — si épuisé, passer en "assigned"
+  await updateDoc(doc(db, 'equipment', equipment.id), {
+    quantity: newQty,
+    status:   newQty === 0 ? 'assigned' : 'available',
+  });
 
   // 3. Passer la demande à "delivered" et lier l'équipement affecté
   await updateDoc(doc(db, 'requests', request.id), {
-    status: 'delivered',
+    status:             'delivered',
     assignedEquipmentId: equipment.id,
   });
 };
@@ -110,7 +129,7 @@ export const createOrder = async (data: Omit<Order, 'id' | 'status' | 'createdAt
 // Marque une commande comme reçue et enregistre la date de réception
 export const receiveOrder = async (id: string) => {
   await updateDoc(doc(db, 'orders', id), {
-    status: 'received',
+    status:     'received',
     receivedAt: new Date().toISOString(),
   });
 };

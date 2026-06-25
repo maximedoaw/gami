@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useAuthContext } from '../../context/AuthContext';
 import { createRequest } from '../../lib/firestore';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import toast from 'react-hot-toast';
 import { Search, PackageX, PackageCheck, AlertTriangle, X, Minus, Plus } from 'lucide-react';
@@ -37,20 +37,22 @@ const RequestForm: React.FC<RequestFormProps> = ({ onSuccess }) => {
 
   // ── Chargement du stock disponible ──────────────────────────────────────
   useEffect(() => {
-    const fetchStock = async () => {
-      setStockLoading(true);
-      const q = query(collection(db, 'equipment'), where('status', '==', 'available'));
-      const snap = await getDocs(q);
+    setStockLoading(true);
+    const q = query(collection(db, 'equipment'), where('status', '==', 'available'));
+    const unsubscribe = onSnapshot(q, (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Equipment));
 
-      // Regrouper par (designation, category) et compter
+      // Chaque document a son propre champ quantity — on regroupe au cas où
+      // il y aurait des doublons de désignation (héritage), en sommant les quantités
       const map = new Map<string, StockItem>();
       items.forEach((eq) => {
+        const qty = eq.quantity ?? 1;
+        if (qty <= 0) return; // ignorer les entrées épuisées
         const key = `${eq.designation}||${eq.category}`;
         if (map.has(key)) {
-          map.get(key)!.count++;
+          map.get(key)!.count += qty;
         } else {
-          map.set(key, { designation: eq.designation, category: eq.category, count: 1 });
+          map.set(key, { designation: eq.designation, category: eq.category, count: qty });
         }
       });
 
@@ -59,8 +61,13 @@ const RequestForm: React.FC<RequestFormProps> = ({ onSuccess }) => {
       );
       setStockItems(result);
       setStockLoading(false);
-    };
-    fetchStock();
+    }, (error) => {
+      console.error('Error fetching stock:', error);
+      toast.error('Erreur lors du chargement du stock');
+      setStockLoading(false);
+    });
+
+    return () => unsubscribe();
   }, []);
 
   // ── Fermer le dropdown si clic extérieur ────────────────────────────────
